@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<title>Growwithus — Voice</title>
+<style>
+  :root { --blue:#1a73e8; --red:#d93025; --ink:#202124; --muted:#5f6368; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:#f6f8fc; color:var(--ink); }
+  .card { width:min(380px, 92vw); background:#fff; border-radius:20px; padding:28px 24px;
+          box-shadow:0 6px 24px rgba(0,0,0,.08); text-align:center; }
+  h1 { font-size:18px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin:0 0 22px; }
+  #mic { width:96px; height:96px; border-radius:50%; border:0; background:var(--blue); color:#fff;
+         font-size:40px; cursor:pointer; transition:transform .15s, background .15s; }
+  #mic:active { transform:scale(.95); }
+  #mic.on { background:var(--red); animation:pulse 1.2s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(217,48,37,.45)} 70%{box-shadow:0 0 0 18px rgba(217,48,37,0)} 100%{box-shadow:0 0 0 0 rgba(217,48,37,0)} }
+  #status { margin:16px 0 10px; font-size:14px; color:var(--muted); min-height:20px; }
+  textarea { width:100%; min-height:88px; border:1px solid #dadce0; border-radius:12px; padding:10px 12px;
+             font:15px/1.4 inherit; resize:vertical; }
+  .row { display:flex; gap:10px; margin-top:12px; }
+  .row button { flex:1; padding:11px; border-radius:10px; border:1px solid #dadce0; background:#fff;
+                font:600 14px inherit; cursor:pointer; }
+  #send { background:var(--blue); color:#fff; border-color:var(--blue); }
+  #send:disabled { opacity:.5; cursor:default; }
+  .done { color:#188038; font-weight:600; }
+  .err { color:var(--red); }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🎤 Growwithus voice</h1>
+  <p class="sub">Tap the mic and speak. You can fix the text before sending.</p>
+  <button id="mic" aria-label="Start speaking">🎤</button>
+  <div id="status">Tap to start</div>
+  <textarea id="text" maxlength="500" placeholder="Your words will appear here…"></textarea>
+  <div class="row">
+    <button id="clear" type="button">Clear</button>
+    <button id="send" type="button" disabled>Send to app</button>
+  </div>
+</div>
+
+<script>
+(function () {
+'use strict';
+// Your Apps Script web app address (public, not a secret).
+var APP_URL = 'https://script.google.com/macros/s/AKfycbywC5vixSgDaccRSNOrlsBwvMeIptRAspBvPIUA0wRHsk8v3qVAeoxdqau1JxhQfG-O7Q/exec';
+var LANG = 'en-IN';   // same language as your app's listen()
+
+// One-time session code from the app, passed after "#" so it never reaches any server log.
+var m = location.hash.match(/c=([a-f0-9]{32})/);
+var CODE = m ? m[1] : '';
+history.replaceState(null, '', location.pathname);   // remove the code from the address bar
+
+var $ = function (id) { return document.getElementById(id); };
+var mic = $('mic'), statusEl = $('status'), box = $('text'), send = $('send');
+function say(msg, cls) { statusEl.textContent = msg; statusEl.className = cls || ''; }
+function refresh() { send.disabled = !CODE || !box.value.trim(); }
+box.addEventListener('input', refresh);
+$('clear').onclick = function () { box.value = ''; refresh(); };
+
+if (!CODE) {
+  say('Open this page from the mic button in Growwithus Task Manager.', 'err');
+  mic.disabled = true;
+}
+
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+var rec = null, listening = false, base = '';
+
+if (!SR) {
+  say('Voice typing needs Google Chrome or Edge. You can still type below.', 'err');
+  mic.disabled = true;
+} else {
+  rec = new SR();
+  rec.lang = LANG; rec.interimResults = true; rec.continuous = false;
+  rec.onstart = function () { listening = true; mic.classList.add('on'); say('Listening… speak now'); };
+  rec.onresult = function (e) {
+    var t = '';
+    for (var i = e.resultIndex; i < e.results.length; i++) t += e.results[i][0].transcript;
+    box.value = (base ? base + ' ' : '') + t.trim();
+    refresh();
+  };
+  rec.onerror = function (e) {
+    var msg = {
+      'not-allowed': 'Microphone is blocked. Click the 🔒 icon in the address bar → Microphone → Allow, then try again.',
+      'no-speech': 'Didn’t hear anything. Tap the mic and try again.',
+      'audio-capture': 'No microphone found. Check that one is connected.',
+      'network': 'Network problem. Check your internet and try again.'
+    }[e.error] || ('Voice error: ' + e.error);
+    say(msg, 'err');
+  };
+  rec.onend = function () {
+    listening = false; mic.classList.remove('on');
+    if (statusEl.className !== 'err') say(box.value.trim() ? 'Check the text, then tap “Send to app”.' : 'Tap to start');
+  };
+  mic.onclick = function () {
+    if (listening) { rec.stop(); return; }
+    base = box.value.trim();
+    try { rec.start(); } catch (err) { say('Could not start: ' + err.message, 'err'); }
+  };
+}
+
+send.onclick = function () {
+  var text = box.value.trim().slice(0, 500);
+  if (!text || !CODE) return;
+  send.disabled = true; say('Sending…');
+  // text/plain + no-cors = a "simple" request Apps Script accepts from another site.
+  fetch(APP_URL, {
+    method: 'POST', mode: 'no-cors', redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ code: CODE, text: text })
+  }).then(function () {
+    CODE = '';                       // one use only
+    say('✓ Sent! Go back to the app.', 'done');
+    mic.disabled = true;
+    setTimeout(function () { window.close(); }, 1200);
+  }).catch(function () {
+    say('Could not send. Check your internet and try again.', 'err');
+    send.disabled = false;
+  });
+};
+})();
+</script>
+</body>
+</html>
